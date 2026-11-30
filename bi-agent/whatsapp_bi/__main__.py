@@ -17,7 +17,7 @@ from .branch_directory import BranchDirectory, BranchDiscoveryError
 from .briefing import build_briefing, render_briefing_preview, render_requested_briefing, select_briefing
 from .briefing_delivery import BriefingDelivery, BriefingDeliveryError, BriefingDeliverySettings
 from .briefing_pdf import render_briefing_pdf
-from .chatgpt import chatgpt_login, chatgpt_models, configured_model
+from .chatgpt import ChatGPTProfiles, chatgpt_login, chatgpt_models, configured_model
 from .client import RevenueClient
 from .inbox import Inbox
 from .models import NAIROBI, RevenueProblem, RevenueQuery
@@ -31,6 +31,10 @@ async def execute(args):
         return 0
     if args.command == "chatgpt-models":
         await chatgpt_models()
+        return 0
+    if args.command == "chatgpt-import-profile":
+        await ChatGPTProfiles().import_profile(args.profile, args.label, args.file)
+        print("ChatGPT profile saved. An inventory admin can switch to it from the connection page.")
         return 0
     if args.command == "whatsapp-status":
         inbox_path = Path(os.getenv("WHATSAPP_INBOX_PATH", "whatsapp-inbox.sqlite3"))
@@ -140,6 +144,10 @@ def main():
     login = commands.add_parser("chatgpt-login", help="Authorize use of your ChatGPT plan")
     login.add_argument("--port", type=int, default=1455, help="Loopback callback port")
     commands.add_parser("chatgpt-models", help="List models available through your ChatGPT plan")
+    profile = commands.add_parser("chatgpt-import-profile", help="Import a private ChatGPT session on the agent host")
+    profile.add_argument("--profile", required=True)
+    profile.add_argument("--label", required=True)
+    profile.add_argument("--file", type=Path, required=True)
     commands.add_parser("whatsapp-status", help="Show the last ten WhatsApp inbox statuses")
     args = parser.parse_args()
     try:

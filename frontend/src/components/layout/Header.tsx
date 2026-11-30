@@ -9,6 +9,7 @@ import {
   CaretLeft,
   CirclesFour,
   Key,
+  LinkSimple,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { ThemeToggle } from '../ui/theme-toggle';
@@ -48,12 +49,13 @@ const PAGE_TITLES: Record<string, string> = {
   '/reports': 'Reports',
   '/merchandise': 'Merch Stock & Reports',
   '/users': 'User Management',
+  '/chatgpt-connection': 'ChatGPT connection',
   '/promotions': 'Promotions',
 };
 
 export function Header() {
   const { isConnected } = useTransactionWebSocket();
-  const { user, logout, currentLocation, setCurrentLocation } = useAuth();
+  const { user, logout, currentLocation, setCurrentLocation, hasRole } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -214,6 +216,12 @@ export function Header() {
                 <Key className="mr-2 h-4 w-4" />
                 Change Password
               </DropdownMenuItem>
+              {hasRole('ADMIN') && (
+                <DropdownMenuItem onClick={() => navigate('/chatgpt-connection')}>
+                  <LinkSimple className="mr-2 h-4 w-4" />
+                  ChatGPT connection
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleLogout} className="text-red-600 dark:text-red-400">
                 <SignOut className="mr-2 h-4 w-4" />

@@ -126,6 +126,29 @@ deployed use case before relying on the Plus session on Dokploy. OpenAI provides
 deployment instructions for open-source apps on self-hosted VMs.
 [OpenAI self-hosted VM guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)
 
+### Switch a saved connection from the inventory admin page
+
+Set the same strong random `BI_CONNECTION_ADMIN_TOKEN` on the WhatsApp BI agent
+and the Django backend that serves the inventory frontend. On that Django
+backend, set `BI_CONNECTION_ADMIN_URL` to the agent's HTTPS origin, for example
+`https://whatsapp-bi.eagleshop.cloud`. The admin menu opens **ChatGPT connection**.
+The current server session appears as **Original server connection**.
+
+To add another account, complete `chatgpt-login` locally in a separate private
+`BI_CHATGPT_STATE_DIR`. Transfer its `session.json` over SSH to a temporary
+private file in the agent's persistent volume and set its ownership and mode
+to match the agent user and `0600`. In the agent container, run:
+
+```bash
+python -m whatsapp_bi chatgpt-import-profile --profile alternate --label "Alternate account" --file /data/temporary-session.json
+```
+
+Remove the temporary copy once the import succeeds. The VM keeps its own host
+ID and refreshes each imported grant in its private profile directory. Select
+**Use this account** in the admin page. The next WhatsApp question uses the
+chosen account. Saved plan permission on the page describes the stored grant.
+Test a WhatsApp question to confirm the account can still make model requests.
+
 ## The decisions that matter
 
 1. **Django owns the metric.** It sums recorded receipts using decimal arithmetic and

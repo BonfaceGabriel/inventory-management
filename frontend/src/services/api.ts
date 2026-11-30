@@ -12,6 +12,16 @@ import type {
 // Re-export types for convenience
 export type { Transaction, ManualPayment, DailyReport } from '../types/transaction.types';
 
+export type ChatGPTConnection =
+  | { configured: false }
+  | {
+      configured: true;
+      mode: 'chatgpt' | 'api_key';
+      model: string | null;
+      active_profile: string | null;
+      profiles: { id: string; label: string; ready: boolean }[];
+    };
+
 const API_URL = resolveApiBaseUrl();
 const API_KEY = import.meta.env.VITE_API_KEY;
 
@@ -22,6 +32,14 @@ export const api: AxiosInstance = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+export async function getChatGPTConnection(): Promise<ChatGPTConnection> {
+  return (await api.get<ChatGPTConnection>('/admin/chatgpt-connection/')).data;
+}
+
+export async function activateChatGPTProfile(profileId: string): Promise<ChatGPTConnection> {
+  return (await api.post<ChatGPTConnection>('/admin/chatgpt-connection/', { profile_id: profileId })).data;
+}
 
 // Request interceptor - ensure Authorization header is always set from localStorage
 api.interceptors.request.use(
@@ -40,7 +58,6 @@ api.interceptors.request.use(
     }
 
     console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`);
-    console.log('  Authorization:', config.headers.Authorization || 'NOT SET');
     return config;
   },
   (error) => {

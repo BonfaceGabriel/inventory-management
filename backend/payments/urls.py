@@ -63,12 +63,14 @@ from .inventory_api_views import (
     inventory_branches_list, inventory_stock_by_branch,
 )
 
+from .agent_connection_views import chatgpt_connection
 from .agent_api_views import (
     agent_branches, agent_inventory, agent_products, agent_receipts, agent_reconciliation,
     agent_registrations, agent_revenue, agent_sales,
 )
 
 urlpatterns = [
+    path('admin/chatgpt-connection/', chatgpt_connection, name='chatgpt-connection'),
     path('agent/revenue/', agent_revenue, name='agent-revenue'),
     path('agent/receipts/', agent_receipts, name='agent-receipts'),
     path('agent/sales/', agent_sales, name='agent-sales'),
