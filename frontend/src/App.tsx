@@ -18,6 +18,7 @@ import ScanningPage from './pages/ScanningPage';
 import StockTakingPage from './pages/StockTakingPage';
 import StockReportPage from './pages/StockReportPage';
 import UserManagementPage from './pages/UserManagementPage';
+import ChatGPTConnectionPage from './pages/ChatGPTConnectionPage';
 import PromotionsPage from './pages/PromotionsPage';
 import MerchandiseFulfillmentPage from './pages/MerchandiseFulfillmentPage';
 import MerchandiseTransactionFulfillmentPage from './pages/MerchandiseTransactionFulfillmentPage';
@@ -117,6 +118,14 @@ function App() {
                     element={
                       <ProtectedRoute requireAdminAccess>
                         <UserManagementPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="chatgpt-connection"
+                    element={
+                      <ProtectedRoute requireAdminAccess>
+                        <ChatGPTConnectionPage />
                       </ProtectedRoute>
                     }
                   />

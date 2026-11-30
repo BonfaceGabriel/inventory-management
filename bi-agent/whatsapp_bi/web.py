@@ -25,6 +25,7 @@ from .branch_directory import BranchDirectory, BranchDiscoveryError
 from .briefing import BriefingSelection, briefing_request_date, render_requested_briefing, select_briefing
 from .briefing_delivery import BriefingDelivery, BriefingDeliverySettings
 from .chatgpt import configured_model
+from .chatgpt_admin import chatgpt_connection
 from .client import RevenueClient
 from .growth import BranchGrowthReport
 from .inbox import REPLY_WINDOW_SECONDS, Inbox, Message
@@ -454,7 +455,7 @@ def create_app(
         raise ValueError("Scheduled briefings require the live branch directory.")
 
     async def answer_request(
-        agent: Agent[RevenueClient, str], client: RevenueClient, message: Message,
+        agent: Agent[RevenueClient, str] | None, client: RevenueClient, message: Message,
     ) -> tuple[str, ConversationContext | None]:
         try:
             briefing_date = briefing_request_date(message.body, client.today)
@@ -463,7 +464,14 @@ def create_app(
         if briefing_date is not None:
             return await render_requested_briefing(client, BriefingSelection(briefing_date)), None
 
-        result = await run_question(agent, message.body, client, context=inbox.get_context(message))
+        previous = inbox.get_context(message)
+        if agent is None:
+            # Open a provider against this request's selected profile. A
+            # switch won't change the credential store of a run in flight.
+            async with configured_model() as selected, build_agent(selected) as current_agent:
+                result = await run_question(current_agent, message.body, client, context=previous)
+        else:
+            result = await run_question(agent, message.body, client, context=previous)
         messages = result.new_messages()
         if (selection := select_briefing(messages)) is not None:
             return await render_requested_briefing(client, selection), None
@@ -479,7 +487,7 @@ def create_app(
         ]
         return render_answer(tool_parts, client.branches, message.body)
 
-    async def work(http: httpx.AsyncClient, agent: Agent[RevenueClient, str]) -> None:
+    async def work(http: httpx.AsyncClient, agent: Agent[RevenueClient, str] | None) -> None:
         while True:
             try:
                 ready.clear()
@@ -542,9 +550,8 @@ def create_app(
     async def lifespan(_app):
         async with AsyncExitStack() as stack:
             http = await stack.enter_async_context(httpx.AsyncClient(transport=transport))
-            selected_model = await stack.enter_async_context(configured_model()) if model is None else model
-            agent = build_agent(selected_model)
-            if isinstance(selected_model, Model):
+            agent = build_agent(model) if model is not None else None
+            if isinstance(model, Model) and agent is not None:
                 await stack.enter_async_context(agent)
             if branches is not None:
                 RevenueClient(branches, http)
@@ -617,6 +624,7 @@ def create_app(
         lifespan=lifespan,
         routes=[
             Route("/health/", health),
+            Route("/admin/chatgpt-connection/", chatgpt_connection, methods=["GET", "POST"]),
             Route("/webhooks/whatsapp/", verify, methods=["GET"]),
             Route("/webhooks/whatsapp/", receive, methods=["POST"]),
         ],

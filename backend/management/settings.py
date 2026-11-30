@@ -259,6 +259,8 @@ PAYMENT_RELAY_GATEWAY_TYPES = os.getenv(
     'PAYMENT_RELAY_GATEWAY_TYPES', 'MPESA_TILL,MERCHANDISE'
 ).split(',')
 BRANCH_NAME = os.getenv('BRANCH_NAME', 'Main Shop')
+BI_CONNECTION_ADMIN_URL = os.getenv('BI_CONNECTION_ADMIN_URL', '')
+BI_CONNECTION_ADMIN_TOKEN = os.getenv('BI_CONNECTION_ADMIN_TOKEN', '')
 
 # Ensure Celery consumer properly connects on startup (prevents zombie consumer state)
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
