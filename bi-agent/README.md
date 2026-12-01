@@ -133,6 +133,8 @@ and the Django backend that serves the inventory frontend. On that Django
 backend, set `BI_CONNECTION_ADMIN_URL` to the agent's HTTPS origin, for example
 `https://whatsapp-bi.eagleshop.cloud`. The admin menu opens **ChatGPT connection**.
 The current server session appears as **Original server connection**.
+If Dokploy uses an inline or custom Compose file, forward both variables in the
+Django `web` service's `environment` list, as in `docker-compose.prod.yml`.
 
 To add another account, complete `chatgpt-login` locally in a separate private
 `BI_CHATGPT_STATE_DIR`. Transfer its `session.json` over SSH to a temporary
