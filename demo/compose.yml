@@ -1,0 +1,32 @@
+name: dweche-stockist-demo
+
+services:
+  postgres:
+    image: postgres:14
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_USER: stockist_demo
+      POSTGRES_PASSWORD: stockist_demo_local
+      POSTGRES_DB: dweche_stockist_demo_a
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-branches.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stockist_demo -d dweche_stockist_demo_a"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  redis:
+    image: redis:6.2-alpine
+    ports:
+      - "127.0.0.1:16379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  postgres_data:

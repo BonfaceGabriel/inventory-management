@@ -1,0 +1,1 @@
+CREATE DATABASE dweche_stockist_demo_b;

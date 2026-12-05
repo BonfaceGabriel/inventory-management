@@ -52,7 +52,10 @@ htmlcov/
 # Guide Files
 *.md
 !.agents/**/*.md
+!demo/README.md
 
 # Local runtime artifacts
+/.venv-demo/
+/.venv-demo-bi/
 celerybeat-schedule
 secret-key.py
