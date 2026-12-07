@@ -9,9 +9,11 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-CACHE_KEY_PRODUCTS = 'inventory:products'
-CACHE_KEY_BRANCHES = 'inventory:branches'
+CACHE_KEY_SNAPSHOT = 'inventory:catalogue:v2'
+CACHE_KEY_BRANCHES = 'inventory:branches:v2'
 CACHE_TTL = 60  # seconds
+PARTIAL_CACHE_TTL = 5  # retry unconfirmed branches sooner
+LAST_KNOWN_CATALOGUE_TTL = 60 * 60
 
 
 def _slugify_branch_name(name):
@@ -43,7 +45,7 @@ def get_local_branch_info():
     """Return this instance's branch info from settings."""
     name = getattr(settings, 'BRANCH_NAME', 'Main Shop')
     return {
-        'id': _slugify_branch_name(name),
+        'id': getattr(settings, 'BRANCH_ID', '') or _slugify_branch_name(name),
         'name': name,
     }
 
@@ -99,7 +101,7 @@ def get_local_product_by_code(code):
     return _serialize_product(product, [stock_entry])
 
 
-def _normalize_remote_product(product):
+def _normalize_remote_product(product, branch):
     """Convert remote serializer fields to local internal format."""
     return {
         'prod_code': product['code'],
@@ -110,8 +112,8 @@ def _normalize_remote_product(product):
         'image': None,
         'stock': [
             {
-                'branch_id': s['branchId'],
-                'branch_name': s['branchName'],
+                'branch_id': branch['id'],
+                'branch_name': branch['name'],
                 'quantity': s['quantity'],
                 'in_stock': s['inStock'],
             }
@@ -120,27 +122,23 @@ def _normalize_remote_product(product):
     }
 
 
-def _fetch_branch_products(target_url, api_key, timeout=5):
-    """Fetch products from a target branch instance."""
+def _fetch_branch_products(target_url, branch, api_key, timeout=5):
+    """Return a branch's products or None when its stock cannot be confirmed."""
     try:
         url = target_url.rstrip('/') + '/api/v1/inventory/branch-products/'
-        resp = requests.get(
+        response = requests.get(
             url,
             headers={'Authorization': f'Bearer {api_key}'},
             timeout=timeout,
         )
-        if resp.status_code == 200:
-            data = resp.json()
-            products = data.get('products', [])
-            return [_normalize_remote_product(p) for p in products]
-        else:
-            logger.warning(
-                f"Inventory aggregation: {target_url} returned {resp.status_code}"
-            )
-            return []
-    except requests.RequestException as e:
-        logger.error(f"Inventory aggregation: failed to fetch {target_url}: {e}")
-        return []
+        response.raise_for_status()
+        products = response.json()['products']
+        if not isinstance(products, list):
+            raise ValueError("Expected a product list")
+        return [_normalize_remote_product(product, branch) for product in products]
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        logger.warning("Unable to confirm catalogue stock for branch %s", branch['id'])
+        return None
 
 
 def _merge_products(local_products, remote_products_list):
@@ -165,6 +163,13 @@ def _get_target_branches():
     return getattr(settings, 'PAYMENT_RELAY_TARGETS', [])
 
 
+def _target_branch_info(target):
+    return {
+        'id': target.get('id') or _slugify_branch_name(target['name']),
+        'name': target['name'],
+    }
+
+
 def get_bi_branch_directory():
     """Use the same deployment registry as the cross-branch inventory API."""
     local = get_local_branch_info()["name"]
@@ -187,37 +192,60 @@ def get_bi_branch_directory():
     }
 
 
-def get_aggregated_products(use_cache=True):
-    """Fetch and merge products from all branches with Redis caching."""
+def get_inventory_snapshot(use_cache=True):
+    """Return confirmed inventory products and catalogue availability by branch."""
     if use_cache:
-        cached = cache.get(CACHE_KEY_PRODUCTS)
+        cached = cache.get(CACHE_KEY_SNAPSHOT)
         if cached is not None:
             return cached
 
     api_key = getattr(settings, 'VITE_INVENTORY_API_KEY', '')
     local = get_local_products()
-
     targets = _get_target_branches()
     remote_results = []
-    if targets and api_key:
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futures = {
-                executor.submit(
-                    _fetch_branch_products, target['url'], api_key
-                ): target['name']
-                for target in targets
-            }
-            for future in as_completed(futures):
-                result = future.result()
-                if result:
-                    remote_results.append(result)
+    unconfirmed_branches = []
+    last_known_products = {}
 
-    merged = _merge_products(local, remote_results)
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = {}
+        for target in targets:
+            branch = _target_branch_info(target)
+            if api_key:
+                future = executor.submit(_fetch_branch_products, target['url'], branch, api_key)
+                futures[future] = branch
+            else:
+                unconfirmed_branches.append(branch)
 
+        for future in as_completed(futures):
+            branch = futures[future]
+            confirmed_products = future.result()
+            key = f"inventory:last-known-catalogue:{branch['id']}"
+            if confirmed_products is None:
+                unconfirmed_branches.append(branch)
+                for product in cache.get(key, []):
+                    last_known_products.setdefault(product['prod_code'], product)
+                continue
+
+            remote_results.append(confirmed_products)
+            cache.set(key, [{**product, 'stock': []} for product in confirmed_products], LAST_KNOWN_CATALOGUE_TTL)
+
+    products = _merge_products(local, remote_results)
+    confirmed_codes = {product['prod_code'] for product in products}
+    snapshot = {
+        'products': products,
+        'catalogue_products': products + [
+            product for code, product in last_known_products.items() if code not in confirmed_codes
+        ],
+        'unconfirmed_branches': unconfirmed_branches,
+    }
     if use_cache:
-        cache.set(CACHE_KEY_PRODUCTS, merged, CACHE_TTL)
+        ttl = PARTIAL_CACHE_TTL if unconfirmed_branches else CACHE_TTL
+        cache.set(CACHE_KEY_SNAPSHOT, snapshot, ttl)
+    return snapshot
 
-    return merged
+
+def get_aggregated_products(use_cache=True):
+    return get_inventory_snapshot(use_cache=use_cache)['products']
 
 
 def get_aggregated_product_by_code(code, use_cache=True):
@@ -229,9 +257,8 @@ def get_aggregated_product_by_code(code, use_cache=True):
     return None
 
 
-def get_aggregated_products_by_category(category_name, use_cache=True):
-    """Filter aggregated products by category name."""
-    products = get_aggregated_products(use_cache=use_cache)
+def filter_products_by_category(products, category_name):
+    """Filter products by category name."""
     return [
         p for p in products
         if p.get('category_name') and p['category_name'].lower() == category_name.lower()
@@ -248,11 +275,7 @@ def get_branches(use_cache=True):
     local = get_local_branch_info()
     branches = [local]
 
-    for target in _get_target_branches():
-        branches.append({
-            'id': _slugify_branch_name(target['name']),
-            'name': target['name'],
-        })
+    branches.extend(_target_branch_info(target) for target in _get_target_branches())
 
     if use_cache:
         cache.set(CACHE_KEY_BRANCHES, branches, CACHE_TTL)

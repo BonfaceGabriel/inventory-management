@@ -55,12 +55,16 @@ def inventory_products_list(request):
     category = request.query_params.get('category')
     use_cache = request.query_params.get('refresh', '').lower() != 'true'
 
+    include_branch_health = request.query_params.get('include_branch_health', '').lower() == 'true'
+    snapshot = svc.get_inventory_snapshot(use_cache=use_cache)
+    products = snapshot['catalogue_products' if include_branch_health else 'products']
     if category:
-        products = svc.get_aggregated_products_by_category(category, use_cache=use_cache)
-    else:
-        products = svc.get_aggregated_products(use_cache=use_cache)
+        products = svc.filter_products_by_category(products, category)
 
     serializer = ProductWithStockSerializer(products, many=True, context={'request': request})
+    if include_branch_health:
+        branches = BranchInfoSerializer(snapshot['unconfirmed_branches'], many=True)
+        return Response({'results': serializer.data, 'unconfirmedBranches': branches.data})
     return Response(serializer.data)
 
 
